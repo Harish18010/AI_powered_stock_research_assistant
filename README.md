@@ -17,11 +17,7 @@ Built as a working proof of concept (POC) for evaluation and integration into Ar
 | Documents | Upload annual reports, results and exchange announcements (PDF, TXT, MD); they are indexed and cited in answers and reports |
 | API | FastAPI endpoints for overview, prices, questions, reports and uploads |
 
-## Screenshots
 
-![Dashboard](screenshots/dashboard.png)
-![Chatbot with sources](screenshots/chat.png)
-![Generated report](screenshots/report.png)
 
 ## Quick start
 
