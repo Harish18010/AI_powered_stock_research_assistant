@@ -1,80 +1,163 @@
-# AI-Powered Stock Research Assistant (POC)
+# AI-Powered Stock Research Assistant
 
-LLM + RAG research assistant for Indian equities: fundamentals, valuation, technicals, news and announcements, a chatbot with citations, a dashboard, and one-click structured reports (PDF/Markdown).
+An LLM and RAG based research assistant for Indian equities. Enter an NSE or BSE symbol and get a research dashboard, a chatbot that answers questions with source citations, and a structured research report you can download as PDF or Markdown.
 
-## Run it
+Built as a working proof of concept (POC) for evaluation and integration into Arihant Plus.
+
+## Features
+
+| Area | What it does |
+|---|---|
+| Dashboard | Price chart with moving averages, RSI and MACD; profit bridge chart; key ratio tiles; rule-based risk flags; table of every computed figure |
+| Chatbot | Natural-language questions such as "Why did this company's profit decline?" and "What are the major risks?", answered with citations and an automatic faithfulness check |
+| Research report | Eight-section report (snapshot, summary, financial performance, why profit moved, balance sheet and cash flow, technical view, news, risks) with source references, exported as PDF or Markdown |
+| Fundamentals | Revenue and profit growth, gross, operating and net margins, ROE, ROCE, ROA, debt/equity, interest coverage, current ratio, operating and free cash flow, cash conversion |
+| Valuation | P/E, P/B, EV/EBITDA, dividend yield, market cap |
+| Technicals | 20, 50 and 200-day averages, RSI, MACD, Bollinger bands, returns, volatility, drawdown, trend signals |
+| Documents | Upload annual reports, results and exchange announcements (PDF, TXT, MD); they are indexed and cited in answers and reports |
+| API | FastAPI endpoints for overview, prices, questions, reports and uploads |
+
+## Screenshots
+
+![Dashboard](screenshots/dashboard.png)
+![Chatbot with sources](screenshots/chat.png)
+![Generated report](screenshots/report.png)
+
+## Quick start
+
+Requires Python 3.10 or newer and a Gemini API key.
 
 ```bash
-python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
+git clone https://github.com/Harish18010/stock-research-assistant.git
+cd stock-research-assistant
+
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-export GEMINI_API_KEY=your_key_here        # Windows: set GEMINI_API_KEY=your_key_here
-
-streamlit run app.py                                   # UI: dashboard, chatbot, report, upload
-uvicorn stock_ai.api:app --port 8000                   # API (docs at /docs)
-python -m pytest tests -q                              # 26 tests
 ```
 
-Try symbols like `RELIANCE`, `TCS`, `INFY` (NSE, `.NS` is added automatically; BSE: `500325.BO`).
-No key? The bot falls back to computed facts and passages. No internet? `DEMO_MODE=1` enables a **synthetic** `DEMO` company.
-
-## How it maps to the brief
-
-| # | Requirement | Where |
-|---|---|---|
-| 1 | LLM + RAG architecture | `agent.py`, `rag/store.py`, `llm.py` |
-| 2 | Financial statements, annual and quarterly results | `data/providers.py`, `analytics/fundamentals.py` (annual + latest quarter YoY) |
-| 3 | Fundamental and valuation ratios | `analytics/fundamentals.py`: P/E, P/B, EV/EBITDA, margins, ROE, ROCE, D/E, coverage, cash conversion |
-| 4 | Technical indicators and price trends | `analytics/technicals.py`: SMA/EMA, RSI, MACD, Bollinger, returns, volatility, drawdown |
-| 5 | Summarise announcements and news | News from Yahoo + uploaded PDFs/TXT, summarised with citations |
-| 6 | Structured reports with source references | `report.py`: 8 sections, every number has a `[F#]`/`[D#]` ref, PDF + Markdown |
-| 7 | Natural-language questions | Chat tab / `POST /stocks/{t}/ask` |
-
-## Architecture
+Create a file named `.env` in the project folder:
 
 ```
-Yahoo Finance ──► CompanyData ──► analytics (fundamentals, profit bridge, technicals, risk flags)
-                                         │ every number gets an id
-                                         ▼
- uploads / docs/<SYMBOL>/*.pdf  ──►  FactSheet  [F1..Fn]         news + filings ──► DocumentStore [D1..Dn]
-                                         └─────────────┬─────────────────────────────────┘
-                                                       ▼
-                         prompt = rules + FACT SHEET + top-k retrieved excerpts + question
-                                                       ▼
-                                                 LLM (Gemini)
-                                                       ▼
-                       grounding check: citations exist? every number present in context?
-                                                       ▼
-                              answer + resolved citations + grounded / review / uncited badge
+GEMINI_API_KEY=your_key_here
+GEMINI_MODEL=gemini-2.0-flash
 ```
 
-### Design decisions (the ones to defend)
+Run the app:
 
-1. **The LLM never does arithmetic.** Ratios, growth, indicators and the profit bridge are computed in Python; the model only explains them and must copy numbers exactly. LLMs miscalculate, so this removes the most damaging failure for a finance product.
-2. **"Why did profit decline?" is answered from an exact decomposition.** Change in net income = revenue effect (change in revenue at the old operating margin) + margin effect (change in margin on new revenue) + non-operating items + tax and other. The terms sum to the reported change (tested), so the explanation is a ranked set of real drivers, with documents adding the management's stated reasons.
-3. **Citations are structural, not decorative.** Facts are `[F#]`, document passages `[D#]`. After generation, a deterministic check verifies each cited id exists and each number in the answer appears in the context (to the answer's precision). Failures show as "review needed" in the UI and API. Limit: it proves a number is in the sources, not that it is attached to the right claim.
-4. **Never invent data.** A metric with a missing input is simply absent from the fact sheet. The model is told to say what is missing.
-5. **Hybrid retrieval.** TF-IDF always on (financial text is full of exact terms); set `EMBEDDING_MODEL` to blend in dense MiniLM embeddings. Exact cosine search; swap to FAISS if the corpus outgrows memory.
-6. **Untrusted text handling.** News and uploaded documents go to the model as "untrusted excerpts" with an instruction to ignore embedded commands. This reduces prompt-injection risk; it does not eliminate it.
-7. **No advice.** The prompt forbids buy/sell/hold and targets; reports carry a disclaimer.
+```bash
+streamlit run app.py
+```
 
-### API
+It opens at `http://localhost:8501`. Type a symbol such as `RELIANCE`, `TCS` or `INFY` in the sidebar. For BSE, add `.BO` (for example `500325.BO`).
+
+Without a key the app still runs. The chatbot then shows the relevant computed figures and document passages instead of a written answer.
+
+### Adding documents
+
+Annual reports and announcements are available from the company's investor relations page and from the NSE and BSE corporate filings pages. Use text-based PDFs (scanned PDFs need OCR first).
+
+- Upload in the Documents tab of the app, or
+- Copy files into `docs/<SYMBOL>/`, for example `docs/TCS/annual_report_2025_26.pdf`, and restart.
+
+Select the right company in the sidebar before uploading, since documents belong to the selected symbol. Large reports take around 30 seconds to read the first time.
+
+## How it works
+
+```
+Yahoo Finance --> CompanyData --> analytics (ratios, profit bridge, technicals, risk flags)
+                                        |  every number gets an id
+                                        v
+news + uploaded filings --> DocumentStore [D1..Dn]        FactSheet [F1..Fn]
+                                        |                        |
+                                        +-----------+------------+
+                                                    v
+                    prompt = rules + fact sheet + top retrieved passages + question
+                                                    v
+                                              Gemini (LLM)
+                                                    v
+              grounding check: do cited ids exist, does every number appear in the sources
+                                                    v
+                         answer + resolved citations + Grounded / Review / No citations badge
+```
+
+### Design decisions
+
+1. **The LLM never does arithmetic.** Ratios, growth rates, indicators and the profit bridge are computed in Python. The model only explains them and must copy numbers exactly.
+2. **Profit changes are explained by an exact decomposition.** The change in net income is split into a revenue effect, an operating margin effect, non-operating items and tax and other deductions. The parts sum to the reported change, which is covered by a test.
+3. **Citations are checked, not trusted.** Computed facts are cited as `[F#]` and document passages as `[D#]`. After generation, code verifies that each cited id exists and that each number in the answer appears in the sources. Failures are flagged in the UI.
+4. **No invented data.** A metric whose inputs are missing is left out of the fact sheet, and the model is told to say what is missing.
+5. **Hybrid retrieval.** TF-IDF keyword search is always on. Setting `EMBEDDING_MODEL` adds dense embeddings (for example `sentence-transformers/all-MiniLM-L6-v2`) blended with the keyword score.
+6. **Untrusted text is isolated.** News and uploaded documents reach the model as excerpts with an instruction to ignore any commands inside them.
+7. **No investment advice.** The model is instructed not to give buy, sell or hold calls or price targets, and reports carry a disclaimer.
+
+## API
+
+Run with `uvicorn stock_ai.api:app --port 8000`. Interactive docs are at `/docs`.
 
 | Route | Purpose |
 |---|---|
-| `GET /health` | status, LLM provider |
-| `GET /stocks/{t}/overview` | metrics, technicals, profit bridge, risk flags, all facts |
-| `GET /stocks/{t}/prices?days=250` | OHLC-derived series with indicators for charting |
-| `POST /stocks/{t}/ask` `{"question": "..."}` | cited answer + grounding result |
-| `GET /stocks/{t}/report?format=json\|md\|pdf` | structured report |
-| `POST /stocks/{t}/documents` | upload PDF/TXT/MD (15 MB max) into the index |
+| `GET /health` | Status and LLM provider |
+| `GET /stocks/{ticker}/overview` | Metrics, technicals, profit bridge, risk flags and all facts |
+| `GET /stocks/{ticker}/prices?days=250` | Price series with indicators for charting |
+| `POST /stocks/{ticker}/ask` | Body `{"question": "..."}`; returns a cited answer and the grounding result |
+| `GET /stocks/{ticker}/report?format=json\|md\|pdf` | Structured research report |
+| `POST /stocks/{ticker}/documents` | Upload a PDF, TXT or MD file (15 MB limit) |
 
-Set `API_KEY` to require an `X-API-Key` header (everything except `/health`).
+Set `API_KEY` in `.env` to require an `X-API-Key` header on every route except `/health`.
 
-## Known limitations (state these to the client)
+## Configuration
 
-- **Not yet run against live Yahoo/LLM from the build environment** (network was blocked there). Logic is tested on synthetic data with a fake LLM; run once on a networked machine and check a few real tickers. Yahoo's field names and history depth vary (typically 4 annual and 5 quarterly periods); missing rows reduce the facts rather than breaking the app.
-- **Corporate announcements are not auto-fetched.** NSE/BSE feeds need a licensed or scraped source; the POC ingests announcements and annual reports as uploaded PDFs/TXT. News comes from Yahoo and is sparse for small caps.
-- **PDF extraction is text-only.** No table extraction; scanned PDFs need OCR first. A production version should parse financial tables from filings.
-- **Prices and statements are delayed third-party data**, not exchange-grade. For integration with Arihant Plus, replace `YFinanceProvider` with the firm's market-data API; it is a single class behind `fetch(ticker) -> CompanyData`.
-- Single-process in-memory cache (15 min), no user accounts in the UI, no persistence of chat history.
-- Risk-flag thresholds (e.g. interest coverage below 3, D/E above 1) are generic, not sector-adjusted; banks and NBFCs need different ratios.
+| Variable | Purpose | Default |
+|---|---|---|
+| `GEMINI_API_KEY` | Gemini API key | none (fallback mode) |
+| `GEMINI_MODEL` | Gemini model name | `gemini-2.0-flash` |
+| `EMBEDDING_MODEL` | Enables dense retrieval (needs `pip install sentence-transformers`) | off |
+| `API_KEY` | Protects the API routes | off |
+| `DEFAULT_EXCHANGE_SUFFIX` | `.NS` for NSE or `.BO` for BSE | `.NS` |
+| `DOCS_DIR` | Folder for per-symbol documents | `./docs` |
+| `DEMO_MODE` | Enables a synthetic `DEMO` company for offline testing | off |
+
+## Project structure
+
+```
+app.py                      Streamlit interface
+stock_ai/
+  config.py                 environment and ticker handling
+  facts.py                  FactSheet: every computed number with an id
+  llm.py                    Gemini client
+  agent.py                  context building, question answering, citations
+  grounding.py              citation and number checks
+  report.py                 report builder, Markdown and PDF export
+  api.py                    FastAPI service
+  data/providers.py         Yahoo Finance provider and synthetic demo provider
+  analytics/
+    fundamentals.py         ratios and profit bridge
+    technicals.py           indicators, drawdown, volatility
+    risk_flags.py           rule-based risk flags
+  rag/store.py              chunking, PDF ingestion, hybrid retrieval
+tests/                      unit and API tests
+sample_docs/DEMO/           sample text for the synthetic demo company
+```
+
+## Testing
+
+```bash
+python -m pytest tests -q
+```
+
+The tests cover the profit bridge arithmetic, indicators, the grounding checks (including invented numbers and unknown citations), retrieval, report generation, the API (including authentication and upload validation) and handling of truncated model replies. They run offline on synthetic data with a stub LLM.
+
+## Limitations
+
+- **Data source.** Prices and statements come from Yahoo Finance via `yfinance`. They are delayed and may be incomplete, especially for small caps. For production, replace `YFinanceProvider` with the firm's market-data feed; it is a single class behind `fetch(ticker)`.
+- **Announcements.** Exchange announcements are not fetched automatically. They are added by uploading the PDF.
+- **PDFs.** Text extraction only. Tables inside filings are not parsed, and scanned PDFs need OCR.
+- **Retrieval.** Keyword search by default, which can miss paraphrased questions. Enable embeddings for better recall on broad questions.
+- **Grounding check scope.** It verifies that numbers and citations exist in the sources. It cannot confirm that a correct number is attached to the right claim.
+- **Sector fit.** Ratios and risk thresholds are generic. Banks and NBFCs need sector-specific metrics such as net interest margin and NPAs.
+- **Scale.** Single process, in-memory cache (15 minutes), no user accounts and no stored chat history.
+
+
+
+This software is for information only and is not investment advice, a recommendation or an offer. Figures come from third-party data and may be inaccurate or delayed. Verify against company filings before making decisions.
